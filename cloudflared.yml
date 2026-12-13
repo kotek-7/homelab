@@ -1,0 +1,7 @@
+ingress:
+  - hostname: sync.kotek7.com
+    path: ^/(obsidian(/.*)?)?$
+    service: http://couchdb:5984
+  - hostname: mcp.kotek7.com
+    service: http://mcp:8787
+  - service: http_status:404

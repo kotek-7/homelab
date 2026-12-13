@@ -27,7 +27,8 @@ services:
       COUCHDB_USER: livesync
       COUCHDB_PASSWORD: ${LIVESYNC_PASSWORD:?}
       COUCHDB_PASSPHRASE: ${LIVESYNC_PASSPHRASE:?}
-      COUCHDB_ID_DERIVATION_KEY: ${LIVESYNC_RECOVERY_CODE:-}
+      COUCHDB_OBFUSCATE_PROPERTIES: "true"
+      COUCHDB_ID_DERIVATION_KEY: ${LIVESYNC_RECOVERY_CODE:?}
       MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?}
       BASE_URL: https://${MCP_HOSTNAME:?}
       READ_ONLY: ${MCP_READ_ONLY:-true}
@@ -38,9 +39,11 @@ services:
   cloudflared:
     image: docker.io/cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     restart: unless-stopped
-    command: tunnel --no-autoupdate run
+    command: tunnel --config /etc/cloudflared/config.yml --no-autoupdate run ${TUNNEL_ID:?}
     environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?}
+      TUNNEL_CRED_CONTENTS: ${TUNNEL_CRED_CONTENTS:?}
+    volumes:
+      - ./cloudflared.yml:/etc/cloudflared/config.yml:ro
 
 volumes:
   couchdb_data:
