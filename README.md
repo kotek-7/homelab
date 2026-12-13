@@ -24,7 +24,25 @@ test -e .env || install -m 600 .env.example .env
 
 ```sh
 cloudflared tunnel login
-cloudflared tunnel create obsidian-kotek7
+```
+
+別のゾーンで認証すると、Cloudflare がホスト名の末尾にそのゾーン名を追加する。作成前に証明書の対象が kotek7.com と一致することを確認する。確認用のコマンドは認証情報を出力しない。
+
+```sh
+python3 - <<'PYTHON' && cloudflared tunnel create obsidian-kotek7
+import base64, json, pathlib, urllib.request
+
+pem = (pathlib.Path.home() / ".cloudflared/cert.pem").read_text()
+cert = json.loads(base64.b64decode("".join(pem.splitlines()[1:-1])))
+req = urllib.request.Request(
+    "https://api.cloudflare.com/client/v4/zones/" + cert["zoneID"],
+    headers={"Authorization": "Bearer " + cert["apiToken"]},
+)
+with urllib.request.urlopen(req, timeout=10) as res:
+    zone = json.load(res)["result"]["name"]
+if zone != "kotek7.com":
+    raise SystemExit(f"Unexpected zone: {zone}")
+PYTHON
 ```
 
 - `TUNNEL_ID` に発行された UUID、`TUNNEL_CRED_CONTENTS` に ~/.cloudflared/配下の該当 UUID の JSON 全体を1行で設定する。値はシングルクォートで囲む。公開先は cloudflared.yml と `MCP_HOSTNAME` で管理する。
