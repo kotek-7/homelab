@@ -93,28 +93,28 @@ cloudflared.yml は同期用にルートと obsidian DB だけを転送する。
 ```sh
 cloudflared tunnel --config cloudflared.yml ingress validate
 docker compose up -d mcp cloudflared
-cloudflared tunnel route dns obsidian-kotek7 sync.kotek7.com
-cloudflared tunnel route dns obsidian-kotek7 mcp.kotek7.com
-curl -i https://sync.kotek7.com/_utils/
-curl -i https://sync.kotek7.com/obsidian
-curl -u livesync https://sync.kotek7.com/obsidian
+cloudflared tunnel route dns obsidian-kotek7 obsidian-sync.kotek7.com
+cloudflared tunnel route dns obsidian-kotek7 obsidian-mcp.kotek7.com
+curl -i https://obsidian-sync.kotek7.com/_utils/
+curl -i https://obsidian-sync.kotek7.com/obsidian
+curl -u livesync https://obsidian-sync.kotek7.com/obsidian
 ```
 
 順に 404、401、パスワード入力後に DB 情報が返ることを確認する。管理画面が見える場合は Tunnel を停止してルートを見直す。
 
 ### 4. LiveSync を接続する
 
-1. 最初の端末の Vault をバックアップする。[Self-hosted LiveSync](https://github.com/vrtmrz/obsidian-livesync/blob/main/docs/settings.md) の CouchDB 設定で URI に `https://sync.kotek7.com`、DB に `obsidian`、ユーザーに `livesync`、パスワードに `LIVESYNC_PASSWORD` の値を使う。
+1. 最初の端末の Vault をバックアップする。[Self-hosted LiveSync](https://github.com/vrtmrz/obsidian-livesync/blob/main/docs/settings.md) の CouchDB 設定で URI に `https://obsidian-sync.kotek7.com`、DB に `obsidian`、ユーザーに `livesync`、パスワードに `LIVESYNC_PASSWORD` の値を使う。
 2. E2EE に `LIVESYNC_PASSPHRASE` を使い、パス難読化を有効にする。Set an ID key → Import an ID recovery code で `LIVESYNC_RECOVERY_CODE` をプレフィックスごと入力する。大文字小文字の区別はオフにする。
 3. 新規 DB への初回同期はローカル Vault から行う。管理 API を使う自動修正は実行しない。他端末では Setup URI で設定を取り込み、リモートから取得する。Setup URI は秘密情報として扱う。
 4. 日本語名のテストノートを作り、端末間で同期されることを確認する。
 
 ### 5. 共通の MCP に接続する
 
-ChatGPT のカスタム MCP に `https://mcp.kotek7.com/mcp` を OAuth で登録する。別 PC の Codex では以下を実行する。
+ChatGPT のカスタム MCP に `https://obsidian-mcp.kotek7.com/mcp` を OAuth で登録する。別 PC の Codex では以下を実行する。
 
 ```sh
-codex mcp add obsidian --url https://mcp.kotek7.com/mcp
+codex mcp add obsidian --url https://obsidian-mcp.kotek7.com/mcp
 codex mcp login obsidian
 ```
 
