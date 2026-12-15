@@ -105,11 +105,9 @@ WARP を入れた端末から、Tunnel を通ってホストの固定 IP `10.67.
 ThinkPad（WARP）→ Cloudflare → cloudflared コンテナ → 10.67.68.1（ホストの homelab0）→ sshd :22、Orca :6768
 ```
 
-- **固定 IP を使う理由**: ホスト名ルーティングは端末の DNS を WARP に任せる必要があり、Tailscale の MagicDNS と競合する。IP で指定すれば WARP は DNS に触らない Traffic only mode で済む。
+- **固定 IP を使う理由**: ホスト名ルーティングは端末の DNS を WARP に任せる必要がある。IP で指定すれば、Linux では DNS に触らない Traffic only mode で済む。
 - **ホストに専用の IP を持たせる理由**: LAN の IP は DHCP で変わるうえ、rootless コンテナからは自分自身を指すので届かない。ダミーのインターフェースの IP なら、cloudflared を `Network=host` にしなくても届く。
-- **この IP を選んだ理由**: Tailscale の 100.64.0.0/10、Podman、LAN のどれとも重ならない。
-
-Tailscale は、この経路で SSH と Orca の両方を確認するまで外さない。
+- **この IP を選んだ理由**: Podman と LAN のどちらとも重ならない。
 
 ### 1. ホストの準備（サーバー、sudo が必要）
 
@@ -168,15 +166,14 @@ cloudflared.yml の変更と再起動は要らない。
 1. **登録できる人を自分に限る**: Zero Trust → Team & Resources → Devices → Device profiles → Management → Device enrollment permissions → Manage で、Include が Emails で自分のメールアドレスだけのポリシーを置く。登録した端末は 10.67.68.1 の全ポートに届くので、ここが入口の制限になる。
 2. **プロキシを有効にする**: Zero Trust → Traffic controls → Traffic settings → Proxy and inspection で Allow Secure Web Gateway to proxy traffic をオンにし、TCP を選ぶ。
 3. **ThinkPad 用のプロファイルを作る**: Zero Trust → Team & Resources → Devices → Device profiles → General profiles → Create new profile。名前は `thinkpad`、条件は Operating system が Linux、Service mode は Traffic only mode にして保存する。
-4. **通す宛先を絞る**: 保存したプロファイルの Configure → Split Tunnels を Include IPs and domains に切り替え、Manage で次の 3 つだけを登録する。ほかの通信と Tailscale は WARP を通らない。
+4. **通す宛先を絞る**: 保存したプロファイルの Configure → Split Tunnels を Include IPs and domains に切り替え、Manage で次の 3 つだけを登録する。ほかの通信は WARP を通らない。
    - `10.67.68.1/32`（このサーバー）
    - `104.19.194.29/32` と `104.19.195.29/32`（チームの認証ページ。Traffic only mode ではドメインで指定できない）
+5. **Pixel 用のプロファイルを作る**: 名前は `pixel`、条件は Operating system が Android、Service mode は Traffic and DNS mode（Android は Traffic only に対応していない）。Split Tunnels の Include には、上の 3 つに `kotek7.cloudflareaccess.com` を加える。
 
 端末への反映には最大 10 分かかる。
 
 ### 4. ThinkPad をつなぐ（ThinkPad、sudo が必要）
-
-Tailscale は動かしたままでよい。
 
 ```sh
 curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor --output /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
@@ -184,7 +181,7 @@ echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] ht
 sudo apt-get update && sudo apt-get install cloudflare-warp
 ```
 
-`<チーム名>` は Zero Trust の Settings にある。ブラウザーが開くので認証する。
+`<チーム名>` は kotek7。ブラウザーが開くので認証する。
 
 ```sh
 warp-cli registration new <チーム名>
@@ -192,14 +189,12 @@ warp-cli settings    # TunnelOnly、Include、3 つの宛先になっている�
 warp-cli connect
 ```
 
-経路と、Tailscale に影響がないことを確かめる。
+つながることを確かめる。
 
 ```sh
 ip route get 10.67.68.1          # CloudflareWARP を通る
 ssh kotek@10.67.68.1
 curl -s -o /dev/null -w '%{http_code}\n' http://10.67.68.1:6768/   # 200
-resolvectl status tailscale0     # DNS が 100.100.100.100 のまま
-tailscale ping kotek-microsoft-surfacelaptop
 ```
 
 うまくいかないときは `warp-cli disconnect` で元に戻る。
@@ -208,6 +203,14 @@ Orca は、サーバーで発行したリンクを ThinkPad の Settings → Rem
 
 ```sh
 orca pair --address 10.67.68.1
+```
+
+### 5. Pixel をつなぐ
+
+Cloudflare One Agent を入れ、チーム名でログインして接続する。Orca は、サーバーで発行した QR コードを読み取る。
+
+```sh
+orca pair --mobile --address 10.67.68.1
 ```
 
 ## 新しく構築する場合
