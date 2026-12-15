@@ -1,0 +1,21 @@
+[Unit]
+Description=Beszel agent
+Wants=podman.socket
+After=podman.socket
+
+[Container]
+ContainerName=beszel-agent
+Image=docker.io/henrygd/beszel-agent:0.21.2@sha256:343254226ae57a5cc6f8c23c755b1464730aba2abc7043116a2e222711ec6e1a
+# ホストの NIC を計測するため。待ち受けは Unix ソケットだけで、TCP ポートは開かない。
+Network=host
+Environment=LISTEN=/beszel_socket/beszel.sock
+# hub の公開鍵。make beszel が登録する。
+Secret=beszel_hub_public_key,type=env,target=KEY
+Volume=beszel-socket.volume:/beszel_socket
+Volume=beszel-agent-data.volume:/var/lib/beszel-agent
+# :ro でも API は読み書きできる。このコンテナは kotek の Podman を操作できる権限を持つ。
+Volume=%t/podman/podman.sock:/var/run/docker.sock:ro
+HealthCmd=["/agent","health"]
+HealthInterval=60s
+HealthTimeout=5s
+HealthStartPeriod=10s

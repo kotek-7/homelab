@@ -1,0 +1,14 @@
+[Unit]
+Description=Beszel hub
+
+[Container]
+ContainerName=beszel-hub
+Image=docker.io/henrygd/beszel:0.21.2@sha256:b0be90bd4aee2993fde763032a5098ce4386fba43cfe5031ec017b8d9e8c97a2
+Network=homelab.network
+Environment=APP_URL=https://beszel.kotek7.com
+Volume=beszel-data.volume:/beszel_data
+Volume=beszel-socket.volume:/beszel_socket
+HealthCmd=["/beszel","health","--url","http://localhost:8090"]
+HealthInterval=60s
+HealthTimeout=5s
+HealthStartPeriod=10s

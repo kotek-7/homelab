@@ -4,4 +4,7 @@ ingress:
     service: http://couchdb:5984
   - hostname: obsidian-mcp.kotek7.com
     service: http://mcp:8787
+  # DNS は Access アプリを作ってから登録する（README「Beszel を公開する」）。
+  - hostname: beszel.kotek7.com
+    service: http://beszel-hub:8090
   - service: http_status:404
