@@ -1,0 +1,19 @@
+[Unit]
+Description=CouchDB (Obsidian LiveSync)
+
+[Container]
+ContainerName=couchdb
+Image=docker.io/library/couchdb:3@sha256:0ba6b4b8dd823232185fa2c7de04634b925be62f97c9b7cbece7dd9119470e17
+User=couchdb
+Network=homelab.network
+Environment=COUCHDB_USER=admin
+Secret=couchdb_admin_password,type=env,target=COUCHDB_PASSWORD
+Volume=couchdb-data.volume:/opt/couchdb/data
+Volume=../couchdb/local.ini:/opt/couchdb/etc/local.d/livesync.ini:ro
+# $$ は systemd に展開させず、コンテナ内のシェルへ渡すための書き方。
+HealthCmd=curl -fsS -u "$$COUCHDB_USER:$$COUCHDB_PASSWORD" http://127.0.0.1:5984/_up >/dev/null
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=10
+# healthy になるまで起動完了とみなさず、mcp を待たせる。
+Notify=healthy

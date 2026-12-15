@@ -1,0 +1,14 @@
+[Unit]
+Description=Cloudflare Tunnel
+
+[Container]
+ContainerName=cloudflared
+Image=docker.io/cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+Network=homelab.network
+Secret=tunnel_cred_contents,type=env,target=TUNNEL_CRED_CONTENTS
+Volume=../cloudflared.yml:/etc/cloudflared/config.yml:ro
+Exec=tunnel --config /etc/cloudflared/config.yml --no-autoupdate run ${TUNNEL_ID}
+
+[Service]
+# TUNNEL_ID を Exec で展開するためだけに読む。[Container] ではないのでコンテナには渡らない。
+EnvironmentFile=%h/dev/homelab/.env

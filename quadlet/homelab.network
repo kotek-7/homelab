@@ -1,0 +1,10 @@
+[Network]
+NetworkName=homelab
+
+[Quadlet]
+# 理由は container.d/defaults.conf を参照。
+DefaultDependencies=false
+
+[Service]
+# 起動直後は Wi-Fi がまだつながっていないため、経路ができるまで待つ。60 秒たったら待たずに進む。
+ExecStartPre=-/usr/bin/timeout 60 /bin/sh -c 'until ip route get 1.1.1.1 >/dev/null 2>&1; do sleep 1; done'

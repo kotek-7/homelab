@@ -1,0 +1,23 @@
+[Unit]
+Description=Obsidian MCP
+# Requires= にすると、CouchDB の初回起動が失敗したときに再試行されず止まったままになる。
+Wants=couchdb.service
+After=couchdb.service
+
+[Container]
+ContainerName=mcp
+Image=ghcr.io/es617/obsidian-sync-mcp@sha256:b99f6e2ff32c605829c032b0b9806f3c51d21798dd2baab038c4b5b42b34127e
+Network=homelab.network
+Environment=COUCHDB_URL=http://couchdb:5984
+Environment=COUCHDB_DATABASE=obsidian
+Environment=COUCHDB_USER=livesync
+Environment=COUCHDB_OBFUSCATE_PROPERTIES=true
+Environment=BASE_URL=https://obsidian-mcp.kotek7.com
+# true にすると読み取り専用になる。
+Environment=READ_ONLY=false
+Environment=DATA_DIR=/data
+Secret=livesync_password,type=env,target=COUCHDB_PASSWORD
+Secret=livesync_passphrase,type=env,target=COUCHDB_PASSPHRASE
+Secret=livesync_recovery_code,type=env,target=COUCHDB_ID_DERIVATION_KEY
+Secret=mcp_auth_token,type=env,target=MCP_AUTH_TOKEN
+Volume=mcp-data.volume:/data

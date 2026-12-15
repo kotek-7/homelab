@@ -1,0 +1,7 @@
+# Compose 時代のボリュームをそのまま使う。
+[Volume]
+VolumeName=obsidian-infra_couchdb_data
+
+[Service]
+# 見つからないときに空のボリュームで起動しないよう、作成せずに失敗させる。
+ExecStartPre=/usr/bin/podman volume exists obsidian-infra_couchdb_data
