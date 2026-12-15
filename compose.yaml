@@ -1,3 +1,7 @@
+# Quadlet からの巻き戻し専用（make rollback）。普段は使わない。
+# 省略するとディレクトリ名から homelab になり、空のボリュームが新しく作られる。
+name: obsidian-infra
+
 services:
   couchdb:
     user: couchdb
