@@ -1,6 +1,6 @@
 # homelab
 
-Surface Laptop Go 2（Omarchy）で動かす自宅サーバーの定義。rootless Podman のコンテナを Quadlet で systemd のユニットとして動かし、外からの入口は Cloudflare Tunnel にまとめる。
+Surface Laptop Go 2（Omarchy）で動かす自宅サーバーの定義。rootless Podman のコンテナを Quadlet で systemd のユニットとして動かし、外からの入口は Cloudflare にまとめる（公開するサービスは Tunnel、SSH と Orca は Mesh）。
 
 | サービス | 役割 | 入口 |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ Surface Laptop Go 2（Omarchy）で動かす自宅サーバーの定義。rootle
 | mcp | [obsidian-sync-mcp](https://github.com/es617/obsidian-sync-mcp)。Codex と ChatGPT が使う | obsidian-mcp.kotek7.com（Access なし、OAuth） |
 | beszel-hub、beszel-agent | ホストとコンテナの監視 | beszel.kotek7.com（Access） |
 | cloudflared | Tunnel の接続 | ― |
-| ホストの sshd（22）、Orca（6768） | ― | WARP → Tunnel → 10.67.68.1 |
+| ホストの sshd（22）、Orca（6768） | ― | Cloudflare Mesh → 100.96.0.4 |
 
 - quadlet/ … ユニットの定義。全コンテナの共通設定は quadlet/container.d/defaults.conf
 - cloudflared.yml … 公開するホスト名と転送先
@@ -97,120 +97,87 @@ curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://beszel.kotek7.c
 
 agent は計測のため Podman のソケットに接続する。`:ro` を付けても API の操作は制限されず、kotek の Podman を操作できる権限を持つ。
 
-## SSH と Orca を WARP でつなぐ
+## SSH と Orca を Cloudflare Mesh でつなぐ
 
-WARP を入れた端末から、Tunnel を通ってホストの固定 IP `10.67.68.1` に届くようにする。
+サーバーを Mesh node として Cloudflare Mesh に参加させ、ほかの端末から mesh の IP `100.96.0.4` で届くようにする。
 
 ```
-ThinkPad（WARP）→ Cloudflare → cloudflared コンテナ → 10.67.68.1（ホストの homelab0）→ sshd :22、Orca :6768
+ThinkPad / Pixel（Cloudflare One Client）→ Cloudflare Mesh → サーバー（Mesh node、100.96.0.4）→ sshd :22、Orca :6768
 ```
 
-- **固定 IP を使う理由**: ホスト名ルーティングは端末の DNS を WARP に任せる必要がある。IP で指定すれば、Linux では DNS に触らない Traffic only mode で済む。
-- **ホストに専用の IP を持たせる理由**: LAN の IP は DHCP で変わるうえ、rootless コンテナからは自分自身を指すので届かない。ダミーのインターフェースの IP なら、cloudflared を `Network=host` にしなくても届く。
-- **この IP を選んだ理由**: Podman と LAN のどちらとも重ならない。
+- **端末の device profile**: Default のまま使う。Mesh の設定で、mesh の範囲（`100.96.0.0/12`）が WARP を通るようになっている。
+- **サーバーだけ device profile を分ける理由**: Default は全通信を WARP に通すので、cloudflared が Cloudflare につなぐ通信まで WARP に入る。profile `surface` は Default と同じ内容に、cloudflared の接続先の除外を足したもの。
+- **Mesh node にする理由**: ユーザーのログインなしに、トークンで登録できる。
 
-### 1. ホストの準備（サーバー、sudo が必要）
+### 1. Mesh node を作る（Cloudflare の画面）
 
-固定 IP を作る。再起動後も残る。
+Zero Trust の Mesh で node を追加し、表示されるトークンを控える。端末の登録を自分のメールアドレスだけに許すポリシー（Device enrollment permissions）は、Mesh node には関係しない。
+
+### 2. サーバーを参加させる（サーバー、sudo が必要）
+
+`cloudflare-mesh-bin` は、公式の `cloudflare-mesh` の .deb を展開するだけの AUR パッケージ。
 
 ```sh
-sudo nmcli connection add type dummy con-name homelab0 ifname homelab0 \
-  ipv4.method manual ipv4.addresses 10.67.68.1/32 ipv6.method disabled
-ip -br addr show homelab0
+yay -S cloudflare-mesh-bin
+sudo systemctl enable --now warp-svc
+sudo warp-cli --accept-tos connector new <トークン>
+sudo warp-cli --accept-tos connect
+warp-cli --accept-tos status     # Connected
+ip -br addr show CloudflareWARP  # 100.96.0.4
 ```
 
-ThinkPad の公開鍵を登録する。ThinkPad で `cat ~/.ssh/id_ed25519.pub`（なければ先に `ssh-keygen -t ed25519`）を実行し、出力を貼り付ける。この手順に sudo は要らない。
+ufw で WARP の口から 22 と 6768 だけを受け付ける。LAN からは届かないまま。
 
 ```sh
-install -d -m 700 ~/.ssh
-echo 'ssh-ed25519 ...' >> ~/.ssh/authorized_keys
-chmod 600 ~/.ssh/authorized_keys
+sudo ufw allow in on CloudflareWARP to any port 22 proto tcp
+sudo ufw allow in on CloudflareWARP to any port 6768 proto tcp
 ```
 
-sshd を公開鍵だけで有効にする。
+### 3. サーバー用の device profile を作る（Cloudflare の画面）
+
+Zero Trust → Team & Resources → Devices → Device profiles → General profiles → Create new profile。
+
+- 名前: `surface`
+- 条件: User email が `warp_connector@kotek7.cloudflareaccess.com`
+- Service mode: Traffic and DNS mode、Tunnel protocol: MASQUE
+- Split Tunnels: Exclude。Default と同じ項目に、cloudflared の接続先を足す。
+  - `198.41.192.0/24`、`198.41.200.0/24`
+  - `2606:4700:a0::/48`、`2606:4700:a8::/48`
+
+サーバーで反映を確かめる（最大 10 分かかる）。
 
 ```sh
-sudo tee /etc/ssh/sshd_config.d/10-homelab.conf <<'CONF'
-PasswordAuthentication no
-PermitRootLogin no
-AllowUsers kotek
-CONF
-sudo ssh-keygen -A
-sudo sshd -t && sudo systemctl enable --now sshd
+warp-cli --accept-tos settings | grep -E 'protocol|Exclude'   # MASQUE、Exclude mode
+ip route get 198.41.192.67    # CloudflareWARP を通らない
+podman logs --since 5m cloudflared
 ```
 
-LAN から直接届かないことを確かめる。Default の incoming が deny で、22 と 6768 を許可する行がなければよい。WARP からの通信はホストの内側から来るため、ufw の許可は要らない。
+### 4. 端末をつなぐ
 
-```sh
-sudo ufw status verbose
-```
-
-コンテナから届くことを確かめる。
-
-```sh
-podman exec couchdb curl -s -o /dev/null -w '%{http_code}\n' http://10.67.68.1:6768/   # 200
-podman exec couchdb bash -c 'head -1 </dev/tcp/10.67.68.1/22'                              # SSH-2.0-...
-```
-
-### 2. 経路を登録する（サーバー、Cloudflare を変更する）
-
-```sh
-cloudflared tunnel route ip add 10.67.68.1/32 obsidian-kotek7
-cloudflared tunnel route ip show
-```
-
-cloudflared.yml の変更と再起動は要らない。
-
-### 3. Zero Trust を設定する（Cloudflare の画面）
-
-1. **登録できる人を自分に限る**: Zero Trust → Team & Resources → Devices → Device profiles → Management → Device enrollment permissions → Manage で、Include が Emails で自分のメールアドレスだけのポリシーを置く。登録した端末は 10.67.68.1 の全ポートに届くので、ここが入口の制限になる。
-2. **プロキシを有効にする**: Zero Trust → Traffic controls → Traffic settings → Proxy and inspection で Allow Secure Web Gateway to proxy traffic をオンにし、TCP を選ぶ。
-3. **ThinkPad 用のプロファイルを作る**: Zero Trust → Team & Resources → Devices → Device profiles → General profiles → Create new profile。名前は `thinkpad`、条件は Operating system が Linux、Service mode は Traffic only mode にして保存する。
-4. **通す宛先を絞る**: 保存したプロファイルの Configure → Split Tunnels を Include IPs and domains に切り替え、Manage で次の 3 つだけを登録する。ほかの通信は WARP を通らない。
-   - `10.67.68.1/32`（このサーバー）
-   - `104.19.194.29/32` と `104.19.195.29/32`（チームの認証ページ。Traffic only mode ではドメインで指定できない）
-5. **Pixel 用のプロファイルを作る**: 名前は `pixel`、条件は Operating system が Android、Service mode は Traffic and DNS mode（Android は Traffic only に対応していない）。Split Tunnels の Include には、上の 3 つに `kotek7.cloudflareaccess.com` を加える。
-
-端末への反映には最大 10 分かかる。
-
-### 4. ThinkPad をつなぐ（ThinkPad、sudo が必要）
+ThinkPad（Linux）は Cloudflare One Client を入れて、チーム kotek7 で登録する。ブラウザーが開くので認証する。
 
 ```sh
 curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor --output /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
 echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list
 sudo apt-get update && sudo apt-get install cloudflare-warp
-```
-
-`<チーム名>` は kotek7。ブラウザーが開くので認証する。
-
-```sh
-warp-cli registration new <チーム名>
-warp-cli settings    # TunnelOnly、Include、3 つの宛先になっているか
+warp-cli registration new kotek7
 warp-cli connect
 ```
+
+Pixel は Cloudflare One Agent を入れ、チーム名でログインする。
 
 つながることを確かめる。
 
 ```sh
-ip route get 10.67.68.1          # CloudflareWARP を通る
-ssh kotek@10.67.68.1
-curl -s -o /dev/null -w '%{http_code}\n' http://10.67.68.1:6768/   # 200
+ssh kotek@100.96.0.4
+curl -s -o /dev/null -w '%{http_code}\n' http://100.96.0.4:6768/   # 200
 ```
 
-うまくいかないときは `warp-cli disconnect` で元に戻る。
-
-Orca は、サーバーで発行したリンクを ThinkPad の Settings → Remote Orca Servers → Add Server に登録する。
+Orca は、サーバーで発行したリンクを ThinkPad の Settings → Remote Orca Servers → Add Server に登録する。Pixel は QR コードを読み取る。
 
 ```sh
-orca pair --address 10.67.68.1
-```
-
-### 5. Pixel をつなぐ
-
-Cloudflare One Agent を入れ、チーム名でログインして接続する。Orca は、サーバーで発行した QR コードを読み取る。
-
-```sh
-orca pair --mobile --address 10.67.68.1
+orca pair --address 100.96.0.4
+orca pair --mobile --address 100.96.0.4
 ```
 
 ## 新しく構築する場合
